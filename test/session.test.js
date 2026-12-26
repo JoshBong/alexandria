@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { runLiveLoop, injectInput, formatEvent } from '../src/loop/session.js';
+import { handle } from '../src/pharos.js';
 import { readInbox } from '../src/loop/inbox.js';
 import { createSkillStore } from '../src/memory/skills.js';
 
@@ -50,5 +51,24 @@ test('runLiveLoop: end-to-end on injected primitives, prints progress, writes a 
   assert.ok(lines.some((l) => /approved/.test(l)));
   assert.ok(lines.some((l) => /✦ success/.test(l)));
   assert.equal((await skills.get('step-one-pattern')).body, 'how');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+// The real handle() over a claude that never answers. Before 2026-12 this printed "approved"
+// and "done": handle() dropped the turn's error, and an empty review counted as an approval.
+test('runLiveLoop: a run where every model call fails ends stuck, with nothing approved', async () => {
+  const dir = tmp('dead');
+  const lines = [];
+  const runTurn = async () => ({ text: '⚠ claude exited 1', sessionId: 's', fresh: true, error: true });
+  const res = await runLiveLoop('do the thing', {
+    loopId: 'sess-dead', dir, persist: false, reg: { sessions: {} },
+    askOnce: async () => '',
+    handle: (prompt, o) => handle(prompt, { ...o, runTurn }),
+    skills: createSkillStore({ dir: join(dir, 'sk') }), roster: ['ptah', 'thoth'],
+    print: (l) => lines.push(l),
+  });
+  assert.equal(res.status, 'stuck');
+  assert.match(res.reason, /1 step parked/);
+  assert.ok(!lines.some((l) => /approved/.test(l)));
   rmSync(dir, { recursive: true, force: true });
 });

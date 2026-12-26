@@ -35,7 +35,8 @@ function parseArgs(argv) {
 function mockPrimitives() {
   return {
     handle: async (p) => ({ routed: 'ptah', text: `(mock) ${p}`, contextTokens: 0 }),
-    askOnce: async () => '', // empty → planner falls back to a single goal step, review/self-write fail-soft
+    // The reviewer approves; empty for the rest → planner falls back to a single goal step, no skills written
+    askOnce: async (prompt) => (prompt.startsWith('You are an INDEPENDENT reviewer') ? '{"approved":true,"notes":"mock"}' : ''),
   };
 }
 

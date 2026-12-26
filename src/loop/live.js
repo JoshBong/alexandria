@@ -83,17 +83,19 @@ function defaultRunCheck(cmd, opts = {}) {
   });
 }
 
-// P3 — the per-Keeper verify table. Dispatch order:
+// P3 — the per-Keeper verify table. A turn that errored fails outright: there is no work to
+// check, and a check command that already passed before the step would hide it. Otherwise:
 //   1. the step declares a check COMMAND (Ptah/code ground truth: run tests/compile),
 //   2. a per-Keeper verifier in opts.verifiers[keeper] (Thoth rubric, Ra reality, …),
 //   3. the frozen contract's checks (g3),
-//   4. structural: the turn ran without error.
+//   4. structural: the turn ran without error (all that's left to ask by then).
 // Same `do → verify → adjust` shape everywhere; only the ground truth differs (docs §9).
 export function makeDomainVerify(opts = {}) {
   const runCheck = opts.runCheck || defaultRunCheck;
   const verifiers = opts.verifiers || {};
   const assess = opts.assess; // (checks, result) → satisfied[] of met check ids; injected live
   return async (step, result, vctx = {}) => {
+    if (result.error) return { pass: false, feedback: 'turn errored' };
     const cmd = step.check || step.test;
     if (cmd) {
       const ok = await runCheck(cmd, opts);
@@ -113,12 +115,13 @@ export function makeDomainVerify(opts = {}) {
       }
       if (Array.isArray(satisfied)) return verifyAgainstContract(step.contract, { ...result, satisfied });
     }
-    return result.error ? { pass: false, feedback: 'turn errored' } : { pass: true };
+    return { pass: true };
   };
 }
 
 // g4 live — route a review payload to a DIFFERENT Keeper's model for a read-only verdict.
-// Fail-soft to approved on an unparseable reply (never block a lock on a parse miss).
+// Only an explicit approval locks a step. A reply with no verdict in it gets one more ask,
+// then counts as not approved: the step parks, instead of locking unreviewed.
 export function makeLiveReview(opts = {}) {
   const ask = opts.ask || makeLiveAsk(opts);
   return async (payload) => {
@@ -129,8 +132,11 @@ export function makeLiveReview(opts = {}) {
       `Intent: ${payload.intent}\nDone-condition: ${payload.definition_of_done}\n` +
       `Checks: ${JSON.stringify(payload.checks)}\nResult: ${JSON.stringify(payload.result)}\n\n` +
       `Return ONLY JSON: {"approved":true|false,"notes":"<one line>"}.`;
-    const out = await ask(prompt, { model });
-    return extractJson(out) || { approved: true, notes: 'reviewer unparseable → pass (fail-soft)' };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const verdict = extractJson(await ask(prompt, { model }));
+      if (typeof verdict?.approved === 'boolean') return verdict;
+    }
+    return { approved: false, notes: 'reviewer gave no verdict' };
   };
 }
 

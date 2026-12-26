@@ -267,6 +267,7 @@ export async function handle(prompt, opts = {}) {
     turnTokens: (turn.usage?.input_tokens || 0) + (turn.usage?.output_tokens || 0),
     touched: turn.touched || [], // files this turn edited → loop plateau (g1) + scope/risk drift (g2)
     text: finalText,
+    error: !!turn.error, // claude never ran or exited non-zero; text is then the ⚠ line, not an answer
     learning, // in-flight learn-over-time write (fire-and-forget); null when learn is off
   };
 }

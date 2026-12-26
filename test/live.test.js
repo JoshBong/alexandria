@@ -65,6 +65,9 @@ test('makeDomainVerify: per-Keeper verifier, then contract, then structural fall
   const verify = makeDomainVerify({ verifiers });
   assert.equal((await verify({}, { keeper: 'thoth' })).pass, false); // keeper verifier
   assert.equal((await verify({}, { error: true })).pass, false); // structural: errored
+  // an errored turn fails even when the step's check already passes
+  const green = makeDomainVerify({ runCheck: async () => true });
+  assert.equal((await green({ check: 'npm test' }, { error: true })).pass, false);
   assert.equal((await verify({}, { keeper: 'ra', text: 'ok' })).pass, true); // structural: clean
 });
 
@@ -113,11 +116,17 @@ test('makeLiveAssess: grades on EVIDENCE — touched file contents reach the gra
 
 // ---- makeLiveReview / makeLiveSelfwrite ----
 
-test('makeLiveReview: parses a verdict, fail-soft to approved on junk', async () => {
+test('makeLiveReview: parses a verdict; no verdict is not an approval', async () => {
   const ok = makeLiveReview({ askOnce: async () => '{"approved":false,"notes":"thin"}' });
   assert.deepEqual(await ok({ reviewer: 'thoth', result: {} }), { approved: false, notes: 'thin' });
-  const junk = makeLiveReview({ askOnce: async () => 'I think it is fine' });
-  assert.equal((await junk({ reviewer: 'thoth', result: {} })).approved, true);
+  for (const reply of ['I think it is fine', '', '{}', '{"approved":"yes"}']) {
+    const junk = makeLiveReview({ askOnce: async () => reply });
+    assert.equal((await junk({ reviewer: 'thoth', result: {} })).approved, false, reply);
+  }
+  // one stray reply gets a second ask before the step is parked
+  const replies = ['Looks good!', '{"approved":true,"notes":"ok"}'];
+  const second = makeLiveReview({ askOnce: async () => replies.shift() });
+  assert.equal((await second({ reviewer: 'thoth', result: {} })).approved, true);
 });
 
 test('makeLiveSelfwrite: extracts skills array, [] on junk', async () => {

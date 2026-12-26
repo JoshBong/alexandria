@@ -194,9 +194,10 @@ step runner is domain-agnostic; it calls `keeper.verify`.
 - **P2 — live step runner over Pharos. ✅ BUILT.** `loop/live.js` `makeLiveHandle` runs
   `runStep`'s `do` against `handle()` on a THREADED warm reg (Keeper sessions persist
   across steps); freshness reseed reads handle()'s signals.
-- **P3 — domain verify + multi-Keeper. ✅ BUILT.** `makeDomainVerify` dispatches: a step
-  check-command (Ptah runs tests) → a per-Keeper `verifiers[keeper]` → the frozen contract
-  → structural. `makeLiveReview` routes g4 to a different Keeper's model.
+- **P3 — domain verify + multi-Keeper. ✅ BUILT.** `makeDomainVerify` fails any turn that
+  errored, then dispatches: a step check-command (Ptah runs tests) → a per-Keeper `verifiers[keeper]` → the frozen contract
+  → structural. `makeLiveReview` routes g4 to a different Keeper's model; only an explicit
+  approval locks a step (no verdict after a second ask → parked).
 - **P4 — async injection UX. ✅ file-transport BUILT.** `bin/loop.js` (`alexandria-loop`)
   + `loop/session.js` run a goal live with a progress printer; `--say` appends to
   `inbox.jsonl` so input lands mid-loop (drained at the next boundary). Non-blocking stdin

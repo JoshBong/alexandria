@@ -32,6 +32,12 @@ Then:
 alexandria          # start the router — type, and the right Keeper answers
 ```
 
+**Permissions:** Keepers run with `--dangerously-skip-permissions` by default, because a background
+session has nobody to answer a prompt. Ptah can therefore edit files and run commands in the folder you
+start Alexandria in without asking first. To turn that off, use `skipPerms` in `/settings` or set
+`ALEXANDRIA_SKIP_PERMS=0`; anything that needs approval is then refused instead. `/research` always
+skips prompts, but its workers only get web search and fetch.
+
 ## The Keepers (domains, named for Egyptian gods)
 
 | Keeper | Domain | Why |
