@@ -130,7 +130,8 @@ Rules:
 ## 7. Boundary control flow (`src/loop/run.js`)
 
 ```
-loadPlan()
+loadPlan()                               // same goal: resume, parked steps retried
+                                         // another goal: old plan → plan.json.prev, start fresh
 while (true):
   step = nextReady(plan)                 // deps satisfied, status pending
   if (!step):                            // nothing ready

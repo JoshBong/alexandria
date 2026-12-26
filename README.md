@@ -81,6 +81,9 @@ alexandria-loop --say "<input>"  # inject an async input into a running loop
 alexandria-events                # tail the run log (one durable event per turn)
 ```
 
+Run the same goal again to pick up where it stopped, retrying parked steps; a different goal starts a
+new plan. `--loop <id>` keeps several loops apart.
+
 In the router, `/settings` opens an arrow-key menu (per-Keeper model, shared tools, context
 window, canary/reframe/revoice toggles). Loop state lives in `.pharos/loops/<id>/`.
 

@@ -8,7 +8,7 @@
 //
 // Pure over a path/dir (opts.dir | opts.file), like registry.js — no hidden state.
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { loopPaths } from './paths.js';
 
@@ -45,6 +45,13 @@ export function savePlan(plan, opts = {}) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(plan, null, 2) + '\n');
   return file;
+}
+
+// Move a saved plan out of the way (plan.json.prev) so another goal can start clean without
+// throwing away work the last one hadn't finished.
+export function setPlanAside(plan, opts = {}) {
+  const file = fileFor(plan, opts);
+  renameSync(file, `${file}.prev`);
 }
 
 // Mark a step done and lock it (the locked prefix grows). Idempotent.

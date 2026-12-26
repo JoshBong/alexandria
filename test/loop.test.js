@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync } from 'node:fs';
 
 import { runLoop } from '../src/loop/run.js';
 import { runStep } from '../src/loop/step.js';
@@ -225,5 +225,44 @@ test('resume: a saved plan is reloaded, not regenerated', async () => {
   const res = await runLoop('resumable', { dir, steps: ['DIFFERENT'], handle: passingHandle, verify: verifyExcept() });
   assert.equal(res.status, 'success');
   assert.equal(res.plan.steps.length, 2); // reloaded the 2-step plan, ignored the new seed
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('resume: a different goal gets its own plan, and the old one is kept', async () => {
+  const dir = tmp('run-new-goal');
+  await runLoop('goal A', { dir, steps: ['a1'], handle: passingHandle, verify: verifyExcept() });
+  appendInput('STOP', { loopId: 'default', dir }); // left over from goal A: must not stop goal B
+  const events = [];
+  const res = await runLoop('goal B', {
+    dir, steps: ['b1', 'b2'], handle: passingHandle, verify: verifyExcept(), onEvent: (e) => events.push(e),
+  });
+  assert.equal(res.status, 'success');
+  assert.deepEqual(res.plan.steps.map((s) => [s.intent, s.status]), [['b1', 'done'], ['b2', 'done']]);
+  assert.equal(events.find((e) => e.event === 'new-goal').previous, 'goal A');
+  assert.equal(JSON.parse(readFileSync(join(dir, 'plan.json.prev'), 'utf8')).goal, 'goal A');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('resume: the same goal again retries what was parked and leaves done steps alone', async () => {
+  const dir = tmp('run-retry');
+  const opts = { dir, steps: ['x', 'y'], handle: passingHandle };
+  assert.equal((await runLoop('goal', { ...opts, verify: verifyExcept(['x']) })).status, 'stuck');
+  const ran = [];
+  const handle = async (p, ctx) => { ran.push(p); return passingHandle(p, ctx); };
+  const res = await runLoop('goal', { ...opts, handle, verify: verifyExcept() });
+  assert.equal(res.status, 'success');
+  assert.equal(ran.length, 1); // only x; y was already done
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('resume: a STOP ends one run, not the next; other input sent with it is still used', async () => {
+  const dir = tmp('run-restart');
+  appendInput('z', { loopId: 'default', dir });
+  appendInput('STOP', { loopId: 'default', dir });
+  const opts = { dir, steps: ['w', 'x', 'y'], handle: passingHandle, verify: verifyExcept() };
+  assert.equal((await runLoop('goal', opts)).reason, 'human STOP');
+  const res = await runLoop('goal', opts);
+  assert.equal(res.status, 'success');
+  assert.deepEqual(res.plan.steps.map((s) => s.intent), ['w', 'x', 'y', 'z']);
   rmSync(dir, { recursive: true, force: true });
 });

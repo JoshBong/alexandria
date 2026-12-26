@@ -11,6 +11,12 @@ import { appendInput } from './inbox.js';
 // boundary order so the CLI reads like the loop runs.
 export function formatEvent(e = {}) {
   switch (e.event) {
+    case 'resume':
+      return e.steps && e.done === e.steps
+        ? '↻ already done in an earlier run, nothing to do (--loop <new id> runs it again)'
+        : `↻ resuming: ${e.done} of ${e.steps} steps done${e.retrying ? `, retrying ${e.retrying} parked` : ''}`;
+    case 'new-goal':
+      return `▸ new goal; the plan for the last one ("${String(e.previous).slice(0, 60)}") is kept in plan.json.prev`;
     case 'plan':
       return `▸ planned ${e.steps} step${e.steps === 1 ? '' : 's'}`;
     case 'step':

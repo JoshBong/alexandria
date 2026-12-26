@@ -17,7 +17,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { loopPaths } from './paths.js';
-import { loadPlan, savePlan, freshPlan, lockStep } from './plan-store.js';
+import { loadPlan, savePlan, setPlanAside, freshPlan, lockStep, unlockStep } from './plan-store.js';
 import { drainInbox } from './inbox.js';
 import { plan as planFn, replan as replanFn } from './plan.js';
 import { makeElaborator } from './elaborate.js';
@@ -81,8 +81,25 @@ export async function runLoop(goal, opts = {}) {
   const doReplan = opts.replan || replanFn;
   const reseed = opts.reseed || (() => {}); // P0: no-op; P2 reuses handoff.js
 
-  // Load an existing plan (resume) or build a fresh one and run the first planning pass.
-  let plan = (persist && loadPlan(loopId, opts)) || freshPlan(loopId, goal, opts);
+  // Resume the saved plan if it is for this goal, else build a fresh one and run the first
+  // planning pass. Asking for the same goal again is the go-ahead to retry its parked steps.
+  let plan = persist ? loadPlan(loopId, opts) : null;
+  let spentStops = 0; // inbox lines older than this run: a STOP among them already did its job
+  if (plan && plan.goal === goal) {
+    const parked = plan.steps.filter((s) => s.status === 'parked');
+    parked.forEach((s) => unlockStep(plan, s.id));
+    spentStops = drainInbox(0, opts).cursor;
+    const done = plan.steps.filter((s) => s.status === 'done').length;
+    logLoop({ event: 'resume', done, steps: plan.steps.length, retrying: parked.length }, ctx);
+  } else {
+    const previous = plan;
+    plan = freshPlan(loopId, goal, opts);
+    if (previous) {
+      setPlanAside(previous, opts);
+      plan.inboxDrained = drainInbox(0, opts).cursor; // what's in the inbox (a STOP, say) was for the last goal
+      logLoop({ event: 'new-goal', previous: previous.goal }, ctx);
+    }
+  }
   if (plan.steps.length === 0) {
     await doPlan(plan, opts);
     if (persist) savePlan(plan, opts);
@@ -173,11 +190,13 @@ export async function runLoop(goal, opts = {}) {
     }
 
     // 2. drain the buffer (batched) → STOP check → elaborate → replan the unlocked tail
-    const { drained, cursor } = drainInbox(plan.inboxDrained || 0, opts);
-    if (drained.some(isStop)) {
+    const from = plan.inboxDrained || 0;
+    const { drained: lines, cursor } = drainInbox(from, opts);
+    if (lines.some((x, i) => isStop(x) && from + i >= spentStops)) {
       logLoop({ event: 'stop', via: 'inbox' }, ctx);
       return exit('stuck', 'human STOP', plan, state, ctx);
     }
+    const drained = lines.filter((x) => !isStop(x));
     if (drained.length) {
       const elaborated = [];
       for (const input of drained) elaborated.push(await elaborate(input, { goal: plan.goal }));
